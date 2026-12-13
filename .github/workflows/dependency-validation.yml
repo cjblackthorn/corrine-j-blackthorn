@@ -1,0 +1,68 @@
+name: Dependency security and regression validation
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: >-
+      github.event.pull_request.number == 29 &&
+      github.event.pull_request.head.ref == 'integration/dependabot-20261213' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.3'
+      - name: Prepare exact revisions and isolated tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(node -v)" = v24.22.3
+          test "$(npm -v)" = 11.19.1
+          git worktree add --detach "$RUNNER_TEMP/baseline" 2565029f79b572dcc87d2127260efbf2af86eed7
+          git worktree add --detach "$RUNNER_TEMP/candidate" f6ed7f8239fe55dfb89a2f076df7311d9d616adb
+          mkdir -p "$RUNNER_TEMP/validation-tools" "$RUNNER_TEMP/evidence/security" "$RUNNER_TEMP/evidence/visual"
+          cp scripts/validate-dependency-regression.mjs "$RUNNER_TEMP/validation-tools/"
+          cd "$RUNNER_TEMP/validation-tools"
+          npm init -y >/dev/null
+          npm install --save-exact --ignore-scripts --no-audit --no-fund playwright@1.66.0 axe-core@4.14.1 pixelmatch@7.1.0 pngjs@7.0.0
+          cp package-lock.json "$RUNNER_TEMP/evidence/tooling-lock.json"
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Audit and compare builds locally
+        run: node "$RUNNER_TEMP/validation-tools/validate-dependency-regression.mjs" "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/evidence"
+      - name: Upload security evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-audit
+          path: ${{ runner.temp }}/evidence/security
+          retention-days: 30
+          if-no-files-found: error
+      - name: Upload screenshots and pixel differences
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-regression
+          path: ${{ runner.temp }}/evidence/visual
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-report
+          path: |
+            ${{ runner.temp }}/evidence/accessibility-report.json
+            ${{ runner.temp }}/evidence/validation-summary.md
+            ${{ runner.temp }}/evidence/tooling-lock.json
+          retention-days: 30
+          if-no-files-found: warn
