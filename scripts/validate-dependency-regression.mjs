@@ -12,6 +12,8 @@ const [baseline,candidate,out] = process.argv.slice(2);
 const dirs = {baseline,candidate};
 const write = (name,data) => fs.writeFileSync(path.join(out,name),JSON.stringify(data,null,2)+'\n');
 const issues = [], audits = {}, visual = [], accessibility = [];
+let advisoryDelta = null;
+const repeats = [];
 const flag = (message) => { issues.push(message); console.log('REVIEW: '+message); };
 function command(cwd,cmd,args, capture=false) {
   const r=spawnSync(cmd,args,{cwd,encoding:'utf8',stdio:capture?'pipe':'inherit',maxBuffer:32*1024*1024});
@@ -31,6 +33,53 @@ function captureJson(cwd,label,args,allowAudit=false) {
     flag(label+' incomplete or failed'); return null;
   }
   return data;
+}
+function uniqueAdvisories(report,label) {
+  const result={};
+  for(const [name,v] of Object.entries(report||{})){
+    for(const entry of v.via||[]){
+      if(typeof entry==='string')continue;
+      const id=entry.url?.match(/GHSA-[a-z0-9-]+/i)?.[0] || (entry.source!=null?'npm:'+entry.source:null);
+      if(!id){flag(label+' advisory has no stable identifier: '+name);continue;}
+      const old=result[id];
+      result[id]={id,package:entry.name||name,title:entry.title,severity:entry.severity||v.severity,url:entry.url,range:entry.range,affectedEntries:[...new Set([...(old?.affectedEntries||[]),name])]};
+    }
+  }
+  for(const [name,v] of Object.entries(report||{})) {
+    for(const via of v.via||[])if(typeof via==='string'&&!report[via])flag(label+' unresolved inherited advisory: '+name+' -> '+via);
+  }
+  if(Object.keys(report||{}).length&&!Object.keys(result).length)flag(label+' has vulnerability entries but no identifiable direct advisories');
+  return result;
+}
+function compareAdvisories(a,b,label) {
+  const baseline=uniqueAdvisories(a,label+' baseline'),candidate=uniqueAdvisories(b,label+' candidate');
+  const introduced=Object.keys(candidate).filter(k=>!baseline[k]);
+  const resolved=Object.keys(baseline).filter(k=>!candidate[k]);
+  const retained=Object.keys(candidate).filter(k=>baseline[k]);
+  for(const id of introduced)flag('New underlying '+label+' advisory: '+id+' ('+candidate[id].severity+')');
+  for(const [id,v] of Object.entries(candidate))if(!['low','info'].includes(v.severity))flag('Candidate '+label+' '+v.severity+' advisory requires remediation or explicit risk acceptance: '+id+' '+v.package);
+  return {baseline,candidate,introduced,resolved,retained};
+}
+async function stabilize(page) {
+  await page.evaluate(async()=>{
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    await document.fonts.ready;
+    for(const image of document.images)image.loading='eager';
+    // Exercise lazy-loading and intersection-based reveal at the actual viewport.
+    const step=Math.max(1,Math.floor(innerHeight*0.7));
+    for(let y=0;y<document.documentElement.scrollHeight;y+=step){window.scrollTo(0,y);await frame();await frame();}
+    for(const image of document.images){
+      if(!image.currentSrc)await frame();
+      if(image.currentSrc && new URL(image.currentSrc,location.href).origin!==location.origin && !image.currentSrc.startsWith('data:'))continue;
+      await image.decode();
+      if(!image.complete||!image.naturalWidth)throw Error('Local image failed to render: '+image.getAttribute('src'));
+    }
+    window.scrollTo(0,0);
+    await document.fonts.ready;
+    await frame();await frame();await frame();
+  });
+  await page.waitForLoadState('networkidle',{timeout:15000});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.xml':'application/xml','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.avif':'image/avif','.woff':'font/woff','.woff2':'font/woff2','.ico':'image/x-icon','.gif':'image/gif','.txt':'text/plain'};
 function serve(root) {
@@ -66,7 +115,7 @@ async function inspect(browser,origin,route,vp,key,label) {
   page.on('console',m=>{if(m.type()==='error'&&!/ERR_BLOCKED_BY_CLIENT/.test(m.text()))errors.push('console: '+m.text().replaceAll(origin,'LOCAL'));});
   try {
     await page.goto(origin+route,{waitUntil:'load',timeout:30000});
-    await page.evaluate(async()=>{await document.fonts.ready;for(const i of document.images)i.loading='eager';await Promise.all([...document.images].map(i=>i.decode().catch(()=>{})));});
+    await stabilize(page);
     const facts=await page.evaluate(()=>({
       title:document.title, text:document.body.innerText, canonical:document.querySelector('link[rel=canonical]')?.getAttribute('href')||null,
       og:document.querySelector('meta[property="og:url"]')?.content||null,
@@ -86,6 +135,7 @@ async function inspect(browser,origin,route,vp,key,label) {
       if(await toggle.count()){
         const before=await toggle.getAttribute('aria-expanded');
         await toggle.click();const after=await toggle.getAttribute('aria-expanded');
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
         await page.screenshot({path:path.join(out,'visual',label+'-'+key+'-menu.png'),fullPage:true,animations:'disabled',caret:'hide'});
         menu={before,after};await toggle.press('Enter');menu.keyboardAfter=await toggle.getAttribute('aria-expanded');
       }
@@ -114,16 +164,19 @@ try {
     const native=command(cwd,'node',['--input-type=module','-e',"import sharp from 'sharp'; console.log(JSON.stringify(sharp.versions))"],true);
     if(native.status!==0) flag(label+' Sharp native version inspection failed');
     else write('security/'+label+'-sharp-native.json',JSON.parse(native.stdout));
-    audits[label]={full:full?.metadata?.vulnerabilities??null,production:prod?.metadata?.vulnerabilities??null,advisories:full?.vulnerabilities??null};
+    audits[label]={full:full?.metadata?.vulnerabilities??null,production:prod?.metadata?.vulnerabilities??null,advisories:full?.vulnerabilities??null,productionAdvisories:prod?.vulnerabilities??null};
     if(label==='candidate'&&full){
-      for(const [name,v] of Object.entries(full.vulnerabilities)) if(['moderate','high','critical'].includes(v.severity))flag('Candidate '+v.severity+' advisory: '+name);
       const lock=JSON.parse(fs.readFileSync(path.join(cwd,'package-lock.json'),'utf8'));
       const helpers=Object.entries(lock.packages).filter(([k])=>k.endsWith('/@astrojs/internal-helpers')).map(([,v])=>v.version);
       if(helpers.some(v=>v!=='0.13.3'))flag('Unexpected Astro internal helper version: '+helpers.join(','));
     }
     must(cwd,'npm',['run','build']);must(cwd,'node',['scripts/check-seo.mjs']);
   }
-  if(audits.baseline?.advisories&&audits.candidate?.advisories)for(const [name,v] of Object.entries(audits.candidate.advisories))if(!audits.baseline.advisories[name])flag('New advisory package: '+name+' ('+v.severity+')');
+  if(audits.baseline?.advisories&&audits.candidate?.advisories&&audits.baseline?.productionAdvisories&&audits.candidate?.productionAdvisories){
+    advisoryDelta={full:compareAdvisories(audits.baseline.advisories,audits.candidate.advisories,'full'),production:compareAdvisories(audits.baseline.productionAdvisories,audits.candidate.productionAdvisories,'production')};
+    write('security/unique-advisory-comparison.json',advisoryDelta);
+    console.log('ADVISORY_DELTA '+JSON.stringify(advisoryDelta));
+  }else flag('Incomplete advisory comparison');
   const a=routes(path.join(baseline,'dist')),b=routes(path.join(candidate,'dist'));
   if(JSON.stringify(a)!==JSON.stringify(b)||a.length!==11)flag('Route inventory mismatch or unexpected baseline count: '+a.length+'/'+b.length);
   servers=await Promise.all(Object.values(dirs).map(cwd=>serve(path.join(cwd,'dist'))));
@@ -150,14 +203,28 @@ try {
     }catch(e){flag('Test failed '+key+': '+e.message);}
   }
   if(visual.length!==33)flag('Incomplete visual coverage: '+visual.length+'/33');
+  const vp=viewports.find(v=>v.name==='tablet');
+  for(let n=1;n<=3;n++){
+    const key='music-tablet-repeat-'+n;
+    try {
+      const x=await inspect(browser,servers[0].origin,'/music/',vp,key,'baseline');
+      const y=await inspect(browser,servers[1].origin,'/music/',vp,key,'candidate');
+      const d=diff(x.file,y.file,key);
+      repeats.push({key,...d,factsEqual:JSON.stringify(x.facts)===JSON.stringify(y.facts),baselineErrors:x.errors,candidateErrors:y.errors});
+      if(d.pixels||!d.dimensionsEqual||!repeats.at(-1).factsEqual||x.errors.length||y.errors.length)flag('Repeated music tablet comparison requires review: '+key);
+      console.log('MUSIC_REPEAT '+JSON.stringify(repeats.at(-1)));
+    }catch(e){flag('Music tablet repeat failed: '+e.message);}
+  }
+  if(repeats.length!==3)flag('Incomplete targeted repeat coverage');
 } catch(e){flag('Validation execution failed: '+e.message);}
 finally {
   if(browser)await browser.close();
   for(const s of servers)await new Promise(r=>s.server.close(r));
   write('security/audit-comparison.json',audits);
   write('visual/comparison.json',visual);
+  write('visual/music-tablet-repeats.json',repeats);
   write('accessibility-report.json',accessibility);
-  const summary={baseline:'2565029f79b572dcc87d2127260efbf2af86eed7',candidate:'f6ed7f8239fe55dfb89a2f076df7311d9d616adb',audits:Object.fromEntries(Object.entries(audits).map(([k,v])=>[k,{full:v.full,production:v.production}])),comparisons:visual.length,changedScreenshots:visual.filter(v=>v.pixels||!v.dimensionsEqual).length,newAccessibilityFindings:accessibility.reduce((n,v)=>n+v.newViolations.length,0),issues};
+  const summary={baseline:'2565029f79b572dcc87d2127260efbf2af86eed7',candidate:'f6ed7f8239fe55dfb89a2f076df7311d9d616adb',audits:Object.fromEntries(Object.entries(audits).map(([k,v])=>[k,{full:v.full,production:v.production}])),uniqueAdvisories:advisoryDelta?Object.fromEntries(Object.entries(advisoryDelta).map(([k,v])=>[k,{baseline:Object.keys(v.baseline),candidate:Object.keys(v.candidate),introduced:v.introduced,resolved:v.resolved,retained:v.retained}])):null,musicTabletRepeats:repeats,comparisons:visual.length,changedScreenshots:visual.filter(v=>v.pixels||!v.dimensionsEqual).length,newAccessibilityFindings:accessibility.reduce((n,v)=>n+v.newViolations.length,0),issues};
   console.log('VALIDATION_SUMMARY '+JSON.stringify(summary));
   const report='# Dependency validation\n\n'+JSON.stringify(summary,null,2)+'\n';
   fs.writeFileSync(path.join(out,'validation-summary.md'),report);
