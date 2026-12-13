@@ -1,4 +1,4 @@
-name: Dependency security and regression validation
+name: Disposable selector security remediation experiment
 on:
   pull_request:
     branches: [main]
@@ -37,8 +37,123 @@ jobs:
           npm install --save-exact --ignore-scripts --no-audit --no-fund playwright@1.66.0 axe-core@4.14.1 pixelmatch@7.1.0 pngjs@7.0.0
           cp package-lock.json "$RUNNER_TEMP/evidence/tooling-lock.json"
           ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Generate proposed override only in disposable worktree
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence/proposal"
+          cd "$RUNNER_TEMP/candidate"
+          cp package.json "$RUNNER_TEMP/evidence/proposal/original-package.json"
+          cp package-lock.json "$RUNNER_TEMP/evidence/proposal/original-package-lock.json"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const manifest=JSON.parse(fs.readFileSync('package.json','utf8'));
+          if(manifest.overrides)throw Error('Unexpected pre-existing overrides');
+          manifest.overrides={svgo:{'css-select':'7.0.0','css-what':'8.1.0'}};
+          fs.writeFileSync('package.json',JSON.stringify(manifest,null,2)+'\n');
+          JS
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          cp package.json "$RUNNER_TEMP/evidence/proposal/proposed-package.json"
+          cp package-lock.json "$RUNNER_TEMP/evidence/proposal/proposed-package-lock.json"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import crypto from 'node:crypto';
+          const dir=path.join(process.env.RUNNER_TEMP,'evidence','proposal');
+          const read=n=>JSON.parse(fs.readFileSync(path.join(dir,n),'utf8'));
+          const a=read('original-package-lock.json'),b=read('proposed-package-lock.json');
+          const changes=[...new Set([...Object.keys(a.packages),...Object.keys(b.packages)])].filter(k=>JSON.stringify(a.packages[k])!==JSON.stringify(b.packages[k])).map(k=>({path:k,before:a.packages[k]?.version??null,after:b.packages[k]?.version??null}));
+          const allowed=new Set(['css-select','css-what','boolbase','domhandler','domutils','nth-check','dom-serializer','domelementtype','entities']);
+          const unexpected=changes.filter(c=>c.path && !allowed.has(c.path.split('node_modules/').at(-1)));
+          const manifest=read('proposed-package.json'),original=read('original-package.json');
+          const {overrides,...rest}=manifest;
+          if(JSON.stringify(rest)!==JSON.stringify(original))throw Error('Unapproved manifest change');
+          const hash=n=>crypto.createHash('sha256').update(fs.readFileSync(path.join(dir,n))).digest('hex');
+          const report={changes,unexpected,manifestSha256:hash('proposed-package.json'),lockfileSha256:hash('proposed-package-lock.json')};
+          fs.writeFileSync(path.join(dir,'lockfile-delta.json'),JSON.stringify(report,null,2)+'\n');
+          console.log('OVERRIDE_LOCK_DELTA '+JSON.stringify(report));
+          if(unexpected.length)throw Error('Unexpected lockfile changes outside selector dependency family');
+          JS
       - name: Audit and compare builds locally
+        env:
+          VALIDATION_EXPERIMENT: svgo-selector-override
         run: node "$RUNNER_TEMP/validation-tools/validate-dependency-regression.mjs" "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/evidence"
+      - name: Verify resolved selector versions and SVG optimizer compatibility
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/candidate"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createRequire} from 'node:module';
+          import {pathToFileURL} from 'node:url';
+          const cwd=process.cwd(),base=path.join(process.env.RUNNER_TEMP,'baseline');
+          const require=createRequire(path.join(cwd,'package.json'));
+          const baseRequire=createRequire(path.join(base,'package.json'));
+          const svgoEntry=require.resolve('svgo');
+          const fromSvgo=createRequire(svgoEntry);
+          const packageVersion=(entry,name)=>{
+            let dir=path.dirname(entry);
+            while(dir!==path.dirname(dir)){
+              const file=path.join(dir,'package.json');
+              if(fs.existsSync(file)){const p=JSON.parse(fs.readFileSync(file,'utf8'));if(p.name===name)return p.version;}
+              dir=path.dirname(dir);
+            }
+            throw Error('Cannot resolve package version: '+name);
+          };
+          const selector=fromSvgo.resolve('css-select');
+          const fromSelector=createRequire(selector);
+          const versions={svgo:packageVersion(svgoEntry,'svgo'),cssSelect:packageVersion(selector,'css-select'),cssWhatFromSvgo:packageVersion(fromSvgo.resolve('css-what'),'css-what'),cssWhatFromSelector:packageVersion(fromSelector.resolve('css-what'),'css-what')};
+          console.log('RESOLVED_OVERRIDE '+JSON.stringify(versions));
+          if(versions.cssSelect!=='7.0.0'||versions.cssWhatFromSvgo!=='8.1.0'||versions.cssWhatFromSelector!=='8.1.0')throw Error('Override resolution mismatch');
+          const {optimize}=await import(pathToFileURL(svgoEntry).href);
+          const old=await import(pathToFileURL(baseRequire.resolve('svgo')).href);
+          const samples=[];
+          const roots=['public','src','dist'];
+          for(const root of roots){
+            const dir=path.join(cwd,root);
+            if(!fs.existsSync(dir))continue;
+            for(const file of fs.readdirSync(dir,{recursive:true}).filter(f=>f.endsWith('.svg')).sort()){
+              const full=path.join(dir,file);
+              if(fs.statSync(full).isFile())samples.push({name:path.join(root,file),source:fs.readFileSync(full,'utf8')});
+            }
+          }
+          samples.push({name:'selector-styles-fixture',source:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><style>.accent, g > rect:first-child{fill:red} #mark[stroke]{stroke:blue}</style><g><rect class="accent" width="10" height="10"/><circle id="mark" cx="15" cy="15" r="4" stroke="black"/></g></svg>'});
+          const results=[];
+          for(const sample of samples){
+            const a=old.optimize(sample.source,{path:sample.name}).data,b=optimize(sample.source,{path:sample.name}).data;
+            if(!a||!b||!b.includes('<svg'))throw Error('Invalid SVG output: '+sample.name);
+            results.push({name:sample.name,identical:a===b,baselineBytes:Buffer.byteLength(a),candidateBytes:Buffer.byteLength(b)});
+          }
+          const report={versions,samples:results.length,differences:results.filter(x=>!x.identical),results};
+          fs.writeFileSync(path.join(process.env.RUNNER_TEMP,'evidence','proposal','svg-compatibility.json'),JSON.stringify(report,null,2)+'\n');
+          console.log('SVG_COMPATIBILITY '+JSON.stringify({versions,samples:results.length,differences:report.differences}));
+          if(report.differences.length)throw Error('SVG optimizer output changed; manual review required');
+          JS
+      - name: Enforce zero reported advisories
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          for(const name of ['candidate-audit.json','candidate-audit-production.json']){
+            const report=JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP,'evidence','security',name),'utf8'));
+            if(report.error||report.metadata?.vulnerabilities?.total!==0||Object.keys(report.vulnerabilities||{}).length)throw Error('Zero-advisory gate not met: '+name);
+          }
+          console.log('PASS: zero reported npm advisories in both candidate audits');
+          JS
+      - name: Upload proposed files and SVG evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experimental-dependency-proposal
+          path: ${{ runner.temp }}/evidence/proposal
+          retention-days: 30
+          if-no-files-found: error
       - name: Upload security evidence
         if: always()
         uses: actions/upload-artifact@v4
