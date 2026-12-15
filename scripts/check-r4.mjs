@@ -9,7 +9,14 @@ assert.ok(contact.includes('Connect and collaborate.'), 'Contact page not render
 assert.ok(contact.includes('rel="canonical" href="https://corrinejblackthorn.com/contact/"'), 'Contact canonical missing');
 assert.ok(contact.includes('LinkedIn'), 'Missing professional contact destination');
 assert.ok(!/<form(?:\s|>)/i.test(contact), 'Contact page unexpectedly captures form data');
-assert.ok(!/mailto:|tel:/i.test(contact), 'Private contact information must not be published');
+const publicEmail = 'contact@corrinejblackthorn.com';
+const mailLinks = [...contact.matchAll(/href=["']mailto:([^"'?]+)(?:\?[^"']*)?["']/gi)];
+assert.ok(mailLinks.length > 0, 'Public email route missing');
+assert.ok(mailLinks.every(match => match[1].toLowerCase() === publicEmail), 'Unauthorized email destination');
+assert.ok(contact.includes(publicEmail), 'Selectable public address missing');
+assert.ok(!/tel:/i.test(contact), 'Telephone links must not be published');
+const emails = contact.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
+assert.ok(emails.every(address => address.toLowerCase() === publicEmail), 'Unauthorized email address on contact page');
 assert.ok(home.includes('href="/contact/"'), 'Header contact navigation missing');
 assert.ok(home.includes('aria-controls="site-primary-nav"'), 'Accessible menu relationship missing');
 const sitemap=read('sitemap.xml');
