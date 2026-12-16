@@ -34,6 +34,19 @@ jobs:
         run: npm run build
       - name: Verify SEO sitemap and canonical URLs
         run: node scripts/check-seo.mjs
+      - name: Install pinned isolated browser runner
+        run: |
+          npm install --prefix /tmp/csp-browser --no-save --no-audit --no-fund playwright@1.65.0
+          /tmp/csp-browser/node_modules/.bin/playwright install chromium
+      - name: Validate generated routes and CSP-safe navigation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >/tmp/astro-csp-site.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          sleep 2
+          NODE_PATH=/tmp/csp-browser/node_modules node scripts/test_csp_browser.cjs
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5

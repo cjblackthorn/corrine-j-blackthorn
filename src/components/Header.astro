@@ -27,33 +27,4 @@ const navItems = [
   </div>
 </header>
 
-<script>
-  for (const header of document.querySelectorAll<HTMLElement>('[data-site-header]')) {
-    const toggle = header.querySelector<HTMLButtonElement>('.nav-toggle');
-    const nav = header.querySelector<HTMLElement>('#site-primary-nav');
-    if (!toggle || !nav) continue;
-    header.classList.add('has-menu-js');
-
-    const setOpen = (open: boolean) => {
-      toggle.setAttribute('aria-expanded', String(open));
-      toggle.querySelector('.nav-toggle-label')!.textContent = open ? 'Close' : 'Menu';
-      nav.classList.toggle('is-open', open);
-    };
-
-    toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
-    nav.addEventListener('click', event => {
-      if ((event.target as Element).closest('a')) setOpen(false);
-    });
-    document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-        setOpen(false);
-        toggle.focus();
-      }
-    });
-    document.addEventListener('pointerdown', event => {
-      if (event.target instanceof Node && !header.contains(event.target)) setOpen(false);
-    });
-    const wide = window.matchMedia('(min-width: 861px)');
-    wide.addEventListener('change', event => { if (event.matches) setOpen(false); });
-  }
-</script>
+<script is:inline type="module" src="/scripts/site-navigation.js"></script>
