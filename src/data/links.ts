@@ -1,5 +1,6 @@
 export const links = {
   personal: {
+    email: 'contact@corrinejblackthorn.com',
     linkedin: 'https://www.linkedin.com/in/cwilsontechnerd?utm_source=share_via&utm_content=profile&utm_medium=member_ios',
     github: 'https://github.com/cjblackthorn',
   },
