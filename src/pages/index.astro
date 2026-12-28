@@ -7,7 +7,7 @@ import OptimizedImage from '../components/OptimizedImage.astro';
 import { assets } from '../data/assets';
 import { describePhotograph } from '../data/gallery';
 import { links, ventureCards } from '../data/links';
-import { specialties } from '../data/portfolio';
+import { specialties, experienceHighlights } from '../data/portfolio';
 ---
 <MainLayout
   title="Corrine J Blackthorn"
@@ -16,8 +16,8 @@ import { specialties } from '../data/portfolio';
   <Hero
     image={assets.hero}
     title="Corrine J Blackthorn"
-    kicker="Technologist. Writer. Creator. Advocate."
-    description="Systems thinking, creativity, and a commitment to making technology and the world around us more human."
+    kicker="Technologist. Author. Creator. Advocate."
+    description="I work at the intersection of cybersecurity, identity governance, technology, advocacy, and human experience. My work begins with understanding how systems affect the people who depend on them."
     primaryHref="/technology/"
     primaryLabel="Explore my work"
     secondaryHref="/writing/"
@@ -36,9 +36,10 @@ import { specialties } from '../data/portfolio';
           <article class="card compact-card"><h3>{area.title}</h3><p>{area.description}</p></article>
         ))}
       </div>
+      <div class="grid">{experienceHighlights.slice(0, 3).map(item => <article class="card compact-card"><h3>{item.value}</h3><p>{item.label}</p></article>)}</div>
       <div class="section-actions">
         <a class="button dark" href="/technology/">Cybersecurity portfolio</a>
-        <a class="button" href="/experience/">Experience and resume</a>
+        <a class="button" href="/experience/">Professional experience</a>
       </div>
     </div>
   </section>
@@ -50,7 +51,7 @@ import { specialties } from '../data/portfolio';
         <h2 id="writing-heading">Stories, systems, and the questions between them.</h2>
         <p>My writing moves between personal experience, technical questions, and advocacy. I examine what is happening, why it matters, and what deserves to change.</p>
       </div>
-      <FeaturedWriting limit={3} />
+      <FeaturedWriting limit={4} />
       <div class="section-actions">
         <a class="button dark" href="/writing/">Explore selected writing</a>
         <a class="button" href={links.ventures.blackthornFieldNotes} target="_blank" rel="noopener noreferrer">Blackthorn Field Notes</a>
@@ -98,7 +99,7 @@ import { specialties } from '../data/portfolio';
         <span class="kicker">My story and advocacy</span>
         <h2 id="story-heading">Compassion is something we practice.</h2>
         <p>I am more than one title or creative project. My experiences shape how I approach belonging, resilience, access, and the responsibility we have to one another.</p>
-        <p>I believe the systems people depend on should make room for human complexity, not punish it.</p>
+        <p>I believe the systems people depend on should make room for human complexity, not punish it. Current advocacy priorities include accessible public transportation, equitable employment, healthcare access, and accountable institutions.</p>
         <div class="section-actions">
           <a class="button dark" href="/about/">Read my story</a>
           <a class="button" href="/advocacy/">Advocacy</a>
@@ -125,6 +126,7 @@ import { specialties } from '../data/portfolio';
       </div>
       <div class="section-actions">
         <a class="button dark" href="/projects/">All projects</a>
+        <a class="button" href="/contact/">Contact and collaboration</a>
         <a class="button" href={links.personal.linkedin} target="_blank" rel="noopener noreferrer">Connect on LinkedIn</a>
         <a class="button" href={links.personal.github} target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>

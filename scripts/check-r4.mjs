@@ -51,4 +51,14 @@ assert.ok(sitemap.includes('https://corrinejblackthorn.com/contact/'), 'Contact 
 for(const route of ['index.html','about/index.html','contact/index.html']){
   assert.ok(existsSync(path.join('dist',route)), 'Missing generated route: '+route);
 }
+assert.ok(!existsSync(path.join(dist, 'resume', 'Corrine-J-Blackthorn-Resume.pdf')), 'Public resume must not be deployed');
+for (const route of routes) {
+  const html = readFileSync(route, 'utf8');
+  assert.ok(!/href\s*=\s*["'][^"']*\/resume\/[^"']*\.pdf/i.test(html), 'Public resume link in ' + route);
+}
+assert.ok(home.includes('href="/advocacy/"'), 'Advocacy navigation missing');
+assert.ok(home.includes('href="/accessibility/"'), 'Accessibility navigation missing');
+assert.ok(existsSync(path.join(dist,'accessibility/index.html')), 'Missing accessibility statement');
+assert.ok(sitemap.includes('https://corrinejblackthorn.com/accessibility/'), 'Accessibility statement missing from sitemap');
+assert.ok(!read('photography/index.html').includes('Original photograph from Corrine'), 'Generic gallery alt text remains');
 console.log('PASS: R4 contact, privacy, navigation, sitemap and route smoke checks');
