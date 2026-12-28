@@ -1,0 +1,13 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+import { links } from '../data/links';
+---
+<MainLayout title="Accessibility | Corrine J Blackthorn" description="Accessibility commitments, known limitations and feedback for Corrine J Blackthorn's personal website.">
+  <section class="content-section"><div class="container">
+    <div class="section-heading"><h1>Accessibility</h1><p>Everyone should be able to explore this website, regardless of disability, device, or assistive technology. Accessibility is an ongoing commitment rather than a one-time checklist.</p></div>
+    <h2>What I aim to provide</h2><ul><li>Readable content with meaningful headings and links.</li><li>Keyboard-friendly navigation and a skip link to the main content.</li><li>Responsive layouts, descriptive photographs, and text alternatives.</li><li>Clear ways to reach me without requiring a contact form.</li></ul>
+    <h2>Limitations and ongoing improvements</h2><p>This site has not undergone a complete independent accessibility audit; I do not claim full conformance with an accessibility standard. Third-party sites may have different accessibility practices, and I welcome reports of any barriers you encounter.</p>
+    <h2>Accessibility feedback</h2><p>If a page, image, or link is difficult to use, please tell me the page address and what you were trying to accomplish, without sharing sensitive information. I will use feedback to prioritize improvements.</p>
+    <div class="section-actions"><a class="button dark" href={`mailto:${links.personal.email}?subject=Website%20accessibility%20feedback`}>Email accessibility feedback</a><a class="button" href="/contact/">Other contact options</a></div>
+  </div></section>
+</MainLayout>

@@ -31,13 +31,15 @@ export const links = {
 export const ventureCards = [
   { title: 'Blackthorn Field Notes', category: 'Published writing', description: 'Essays, observations, technical reflections, and advocacy.', href: links.ventures.blackthornFieldNotes },
   { title: 'TechNerd', category: 'Professional practice', description: 'Cybersecurity, identity governance, consulting, and technical systems.', href: links.ventures.techNerd },
+  { title: 'Blackthorn Rootworks', category: 'Business strategy', description: 'Startup foundations, workflow design, practical operations, and sustainable growth.', href: links.ventures.rootworks },
   { title: 'Glass & Thorns', category: 'Music and creative work', description: 'Original music and creative expression about identity and resilience.', href: links.ventures.glassAndThorns },
   { title: 'Blackthorn Enterprises', category: 'Business portfolio', description: 'The wider home for connected creative and technical projects.', href: links.ventures.blackthornEnterprises },
 ] as const;
 
 export const selectedProjects = [
   { title: 'All of Me', status: 'In progress', description: 'A memoir about identity, resilience, honesty, and becoming whole.', href: '/writing/' },
+  { title: 'Ethical non-monogamy book', status: 'Research and development', description: 'A long-form exploration of consent, relationship structures, communication, and accountability.', href: '/writing/' },
   { title: 'Photography', status: 'Portfolio', description: 'Nature, changing light, textures, and the overlooked details of ordinary life.', href: '/photography/' },
   { title: 'Blackthorn Field Notes', status: 'Published essays', description: 'Independent writing about personal experiences, technology, disability, and advocacy.', href: links.ventures.blackthornFieldNotes },
-  { title: 'Glass & Thorns', status: 'Music released', description: 'Music and artistic expression, including an initial public release.', href: '/music/' },
+  { title: 'Glass & Thorns', status: 'Music released', description: 'Music and artistic expression, including the debut single released May 10, 2026.', href: '/music/' },
 ] as const;
