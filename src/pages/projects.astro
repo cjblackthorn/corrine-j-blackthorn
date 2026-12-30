@@ -1,7 +1,7 @@
 ---
 import MainLayout from '../layouts/MainLayout.astro';
 import '../styles/r3.css';
-import { selectedProjects, links } from '../data/links';
+import { selectedProjects, links, ventureCards } from '../data/links';
 ---
 <MainLayout
   title="Projects | Corrine J Blackthorn"
@@ -13,6 +13,7 @@ import { selectedProjects, links } from '../data/links';
       <h1>What I'm building, writing, and making.</h1>
       <p>Some projects are public and growing. Others are still taking shape. Each listing distinguishes published work, ongoing portfolios, and work in progress rather than suggesting everything is already a functioning service.</p>
     </div>
+    <h2>Creative and published work</h2>
     <div class="grid">
       {selectedProjects.map(project => (
         <article class="card project-card">
@@ -24,6 +25,8 @@ import { selectedProjects, links } from '../data/links';
       ))}
     </div>
   </div></section>
+  <section class="content-section section-soft"><div class="container"><div class="section-heading"><h2>Business ventures</h2><p>Explore the public business ecosystem and its distinct areas of work.</p></div><div class="link-list">{ventureCards.filter(item => [links.ventures.blackthornEnterprises, links.ventures.techNerd, links.ventures.rootworks].some(href => href === item.href)).map(item => <a class="link-card" href={item.href} target="_blank" rel="noopener noreferrer"><h3>{item.title}</h3><p>{item.description}</p></a>)}</div></div></section>
+  <section class="content-section"><div class="container"><div class="section-heading"><h2>Research and advocacy initiatives</h2><p>Developing public policy proposals and researching identity, AI security, accessibility, and institutional accountability. Work in development is not an enacted policy or an available service.</p></div><div class="section-actions"><a class="button dark" href="/advocacy/">Advocacy initiatives</a><a class="button" href="/technology/">Technical research</a></div></div></section>
   <section class="content-section section-soft"><div class="container split">
     <div><span class="kicker">Technical work</span><h2>Identity governance, security, and systems thinking.</h2><p>My professional work includes identity and access management, engineering, risk, audit readiness, and the architecture behind maintainable access controls.</p><div class="section-actions"><a class="button dark" href="/technology/">View technical portfolio</a><a class="button" href={links.ventures.techNerd} target="_blank" rel="noopener noreferrer">TechNerd</a></div></div>
     <article class="card compact-card"><h3>Future and exploratory projects</h3><p>I prefer not to promote a future idea as an available service. Additional ventures and concepts will be added here after their names, purpose, links, and operating status have been confirmed.</p></article>
